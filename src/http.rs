@@ -46,13 +46,14 @@ pub(crate) enum ReadError {
     Malformed(&'static str),
     /// The head or the body is over its limit.
     TooLarge(&'static str),
-    /// The connection failed.
-    Io(io::Error),
+    /// The connection failed. The server has nowhere to report why, so
+    /// the cause is not kept.
+    Io,
 }
 
 impl From<io::Error> for ReadError {
-    fn from(error: io::Error) -> Self {
-        Self::Io(error)
+    fn from(_: io::Error) -> Self {
+        Self::Io
     }
 }
 
@@ -203,15 +204,17 @@ fn read_line(
 
 fn read_exactly(reader: &mut impl BufRead, length: usize) -> Result<Vec<u8>, ReadError> {
     let mut body = vec![0; length];
-    reader.read_exact(&mut body).map_err(closed_inside_body)?;
+    reader
+        .read_exact(&mut body)
+        .map_err(|error| closed_inside_body(&error))?;
     Ok(body)
 }
 
-fn closed_inside_body(error: io::Error) -> ReadError {
+fn closed_inside_body(error: &io::Error) -> ReadError {
     if error.kind() == io::ErrorKind::UnexpectedEof {
         ReadError::Malformed("connection closed inside the body")
     } else {
-        ReadError::Io(error)
+        ReadError::Io
     }
 }
 
@@ -240,7 +243,7 @@ fn read_chunked(reader: &mut impl BufRead) -> Result<Vec<u8>, ReadError> {
         body.resize(start + size, 0);
         reader
             .read_exact(&mut body[start..])
-            .map_err(closed_inside_body)?;
+            .map_err(|error| closed_inside_body(&error))?;
         let mut ending = Vec::new();
         read_line(reader, &mut ending, MAX_LINE)?;
         if ending != b"\r\n" && ending != b"\n" {

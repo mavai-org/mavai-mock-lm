@@ -153,15 +153,19 @@ impl Completion {
 }
 
 impl Refusal {
-    /// A refusal with status 400 and the given message.
-    pub(crate) fn bad_request(message: impl Into<String>) -> Self {
+    /// A refusal of the request itself, with this 4xx status.
+    pub(crate) fn invalid_request(status: u16, message: impl Into<String>) -> Self {
         Self {
-            status: 400,
+            status,
             kind: INVALID_REQUEST,
             code: None,
             message: message.into(),
             retry_after: None,
         }
+    }
+
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self::invalid_request(400, message)
     }
 
     fn model_not_found(model: &str) -> Self {
