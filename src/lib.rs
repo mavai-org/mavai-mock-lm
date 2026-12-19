@@ -5,4 +5,17 @@
 //! one YAML file, costs nothing, needs no credentials, and gives the same
 //! answers on every run.
 //!
-//! The crate is being built; its public surface arrives with the server.
+//! The crate is being built. What is here so far reads and validates a
+//! configuration file; the server arrives next.
+
+// The modules below are built ahead of the server that uses them.
+#![allow(
+    dead_code,
+    reason = "the engine and the server that call these modules are not written yet"
+)]
+
+mod choice;
+mod config;
+mod http;
+
+pub use config::{Config, ConfigError, FORMAT};

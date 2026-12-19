@@ -58,3 +58,13 @@ jobs:
 
       - name: Check
         run: cargo +1.85 check --locked
+
+  vendored:
+    # The files taken from mavai-R are copies of a release, never edited here.
+    name: vendored files match the mavai-R release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare with the release named in vendor/mavai-R/SOURCE
+        run: scripts/vendor-mavai-r.sh --check
