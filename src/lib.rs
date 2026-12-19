@@ -16,6 +16,7 @@
 
 mod choice;
 mod config;
+mod engine;
 mod http;
 
 pub use config::{Config, ConfigError, FORMAT};
