@@ -924,9 +924,16 @@ models:
             !rest.windows(8).any(|window| window == b"HTTP/1.1"),
             "nothing more is sent"
         );
-        // And the port is free again.
-        let again = TcpListener::bind(address).expect("the port is released");
-        drop(again);
+        // And the port is free again. Another test's server may be given it
+        // in the meantime, so the check allows for a short-lived one.
+        let before = Instant::now();
+        while TcpListener::bind(address).is_err() {
+            assert!(
+                before.elapsed() < Duration::from_secs(10),
+                "the port is not released"
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[test]
@@ -937,9 +944,20 @@ models:
         let taken = Server::start_on_port(config(), port).expect_err("the port is taken");
         assert_eq!(taken.kind(), io::ErrorKind::AddrInUse);
         drop(holder);
-        let server = Server::start_on_port(config(), port).expect("the port is free now");
-        assert_eq!(server.address().port(), port);
-        assert_eq!(get(&server, "/health").status, 200);
+        // A port just released can be handed to another test's server
+        // before this one asks for it, so a free one is looked for more
+        // than once.
+        for _attempt in 0..10 {
+            let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
+            let port = free.local_addr().expect("an address").port();
+            drop(free);
+            if let Ok(server) = Server::start_on_port(config(), port) {
+                assert_eq!(server.address().port(), port);
+                assert_eq!(get(&server, "/health").status, 200);
+                return;
+            }
+        }
+        panic!("no free port could be taken in ten attempts");
     }
 
     #[test]
