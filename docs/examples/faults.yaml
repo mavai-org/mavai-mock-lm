@@ -1,0 +1,41 @@
+# Models that fail on purpose, one for each thing a fault can do.
+format: mavai-mock-lm/1
+seed: 7
+models:
+
+  # For retry tests: two refusals, then an answer with stated token counts.
+  mock/rate-limited:
+    faults:
+      - { calls: [1, 2], status: 429, retry-after: 1, message: "Rate limit reached for requests" }
+    rules:
+      - answer: { text: "Up to 4 g in 24 hours.", usage: { prompt: 20, completion: 9 } }
+
+  # One call in ten fails with a 503; which calls is fixed by the seed.
+  mock/flaky:
+    faults:
+      - { probability: 0.1, status: 503 }
+    rules:
+      - answer: { text: "ok" }
+
+  # Every answer arrives 300 ms late.
+  mock/slow:
+    faults:
+      - { probability: 1, delay-ms: 300 }
+    rules:
+      - answer: { text: "ok" }
+
+  # The second call is accepted and never answered, for deadline tests.
+  mock/hangs-once:
+    faults:
+      - { calls: [2], hang: true }
+    rules:
+      - answer: { text: "ok" }
+
+  # The first call gets a body that is not JSON; the second gets no
+  # response at all. The first fault that selects a call applies.
+  mock/broken:
+    faults:
+      - { calls: [1], malformed-body: true }
+      - { calls: [2], close-connection: true }
+    rules:
+      - answer: { text: "ok" }
