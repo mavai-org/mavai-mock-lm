@@ -1,0 +1,196 @@
+name: Release
+
+# Builds the mavai-mock-lm binary for every released platform and, on a
+# version tag, publishes them as a GitHub release of this repository.
+#
+# Triggers:
+#   - tag push v*        → check the tag, build, publish the release
+#   - workflow_dispatch  → build and assemble only; nothing is published
+#   - a pull request that changes this file → the same as a hand-started
+#     run, so that a change to the release is tried before it is merged
+#
+# A release's assets are the binaries themselves, not archives, named
+# mavai-mock-lm-<target> (.exe on Windows), and one SHA256SUMS file with a
+# line per binary in sha256sum's format. Builds that download the server
+# are written against these names: they do not change between releases.
+#
+# The crate is published to crates.io by hand (cargo publish), not here.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: the tag is the crate's version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare the tag with Cargo.toml and the changelog
+        shell: bash
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "mavai-mock-lm") | .version')
+          echo "The crate's version is $version"
+          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+            echo "CHANGELOG.md has no section for $version" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+            echo "Not a tag push: nothing will be published."
+            exit 0
+          fi
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "The tag $GITHUB_REF_NAME is not v$version, the crate's version" >&2
+            exit 1
+          fi
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Linux binaries are built on the oldest runner image on
+          # offer, so that they need no newer a C library than it has.
+          # `smoke` says whether the runner can run what it built.
+          - { target: x86_64-unknown-linux-gnu,  os: ubuntu-22.04,     smoke: true  }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, smoke: true  }
+          - { target: aarch64-apple-darwin,      os: macos-latest,     smoke: true  }
+          - { target: x86_64-apple-darwin,       os: macos-latest,     smoke: false }
+          - { target: x86_64-pc-windows-msvc,    os: windows-latest,   smoke: true  }
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add "$TARGET"
+
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked --target "$TARGET"
+
+      - name: Name the asset
+        shell: bash
+        run: |
+          mkdir dist
+          case "$TARGET" in
+            *windows*) built="mavai-mock-lm.exe"; asset="mavai-mock-lm-$TARGET.exe" ;;
+            *)         built="mavai-mock-lm";     asset="mavai-mock-lm-$TARGET" ;;
+          esac
+          cp "target/$TARGET/release/$built" "dist/$asset"
+          echo "ASSET=dist/$asset" >> "$GITHUB_ENV"
+
+      # The asset as a user gets it: it says its version, and it accepts
+      # the first example file.
+      - name: Run the asset
+        if: matrix.smoke
+        shell: bash
+        run: |
+          "$ASSET" --version
+          "$ASSET" --check docs/examples/echo.yaml
+
+      - name: Upload artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mavai-mock-lm-${{ matrix.target }}
+          path: dist/mavai-mock-lm-*
+          if-no-files-found: error
+
+  assemble:
+    name: assemble the release's assets
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: mavai-mock-lm-*
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
+                        aarch64-apple-darwin x86_64-apple-darwin; do
+            test -f "mavai-mock-lm-$target" || { echo "no binary for $target" >&2; exit 1; }
+          done
+          test -f mavai-mock-lm-x86_64-pc-windows-msvc.exe \
+            || { echo "no binary for x86_64-pc-windows-msvc" >&2; exit 1; }
+          test "$(ls | wc -l)" -eq 5 || { echo "expected five binaries:" >&2; ls >&2; exit 1; }
+          sha256sum mavai-mock-lm-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload the assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: publish the release
+    # Only a tag publishes; this is the one job that may write.
+    if: github.event_name == 'push'
+    needs: assemble
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: dist
+
+      # Draft, upload, publish: three steps, so that a failed upload leaves
+      # a draft a re-run carries on from, and never a published release
+      # with an asset missing.
+      - name: Publish the release
+        working-directory: dist
+        run: |
+          sha256sum --check SHA256SUMS
+          version="${GITHUB_REF_NAME#v}"
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --draft \
+              --verify-tag \
+              --title "mavai-mock-lm $version" \
+              --notes "The mock language-model server, version $version. Download the binary for your platform and verify it against SHA256SUMS. What changed is in [CHANGELOG.md](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/CHANGELOG.md)."
+          fi
+          for asset in mavai-mock-lm-* SHA256SUMS; do
+            for attempt in 1 2 3; do
+              if gh release upload "$GITHUB_REF_NAME" --clobber "$asset"; then
+                break
+              fi
+              if [ "$attempt" = 3 ]; then
+                echo "upload of $asset failed three times" >&2
+                exit 1
+              fi
+              sleep 10
+            done
+          done
+          gh release edit "$GITHUB_REF_NAME" --draft=false
