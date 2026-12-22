@@ -129,7 +129,7 @@ Every choice is a number `u`, at least 0 and less than 1, computed from five thi
 
 `u` is the first eight bytes of the SHA-256 digest of the UTF-8 text `<seed>\n<model>\n<purpose>\n<occurrence>\n<content key>`, read as an unsigned big-endian integer and divided by 2^64.
 
-- **An answer from an `answers:` list:** the weights are summed in the order written, and the answer chosen is the first whose running sum, divided by the total, exceeds `u`.
+- **An answer from an `answers:` list:** the weights are summed in the order written, and the answer chosen is the first whose running sum, divided by the total, exceeds `u`. If the total overflows, the server divides all weights by the largest and sums them again in the same order.
 - **A fault by probability** applies when `u` is less than `p`.
 
 Each temperature has a separate counter. Equal numbers such as `1` and `1.0` share one, as do `0` and `-0.0`. A missing or non-numeric temperature has its own counter, separate from zero. Other request fields do not affect the count.

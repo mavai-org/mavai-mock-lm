@@ -90,7 +90,26 @@ pub(crate) fn draw(
 /// Panics if `weights` is empty; a rule's `answers:` has at least two.
 pub(crate) fn choose(weights: &[f64], draw: Draw) -> usize {
     assert!(!weights.is_empty(), "a weighted choice needs weights");
-    let total: f64 = weights.iter().sum();
+    // All weights are positive. The first share can round to zero when
+    // weights differ greatly, but a zero draw always selects it.
+    if draw.0 == 0 {
+        return 0;
+    }
+    let mut total: f64 = weights.iter().sum();
+    // Keep the original arithmetic whenever the sum fits. Otherwise each
+    // rescaled weight is at most one and at least one is exactly one.
+    let scaled;
+    let weights = if total.is_infinite() {
+        let largest = weights.iter().copied().fold(0.0, f64::max);
+        scaled = weights
+            .iter()
+            .map(|weight| weight / largest)
+            .collect::<Vec<_>>();
+        total = scaled.iter().sum();
+        scaled.as_slice()
+    } else {
+        weights
+    };
     let mut running = 0.0;
     for (index, weight) in weights.iter().enumerate() {
         running += weight;
@@ -98,9 +117,7 @@ pub(crate) fn choose(weights: &[f64], draw: Draw) -> usize {
             return index;
         }
     }
-    // The last running sum is the total, so its ratio is 1 and is always
-    // above `u`; this line is reached only if a weight is not a number.
-    weights.len() - 1
+    unreachable!("the final running sum equals the positive finite total")
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -297,6 +314,23 @@ mod tests {
         assert!(Draw((1 << 63) - 1).is_below(0.5));
         // The largest draw is below every threshold short of none.
         assert!(!Draw(u64::MAX).is_below(0.999_999_999_999_999_9));
+    }
+
+    #[test]
+    fn proportional_weights_agree_even_when_the_total_overflows() {
+        for n in [0, 1, 1 << 62, (1 << 63) - 1, 1 << 63, 3 << 62, u64::MAX] {
+            let draw = Draw(n);
+            let equal = choose(&[1.0, 1.0], draw);
+            assert_eq!(choose(&[1e308, 1e308], draw), equal);
+            assert_eq!(choose(&[f64::from_bits(1); 2], draw), equal);
+            assert_eq!(
+                choose(&[f64::MAX / 2.0, f64::MAX, f64::MAX / 2.0], draw),
+                choose(&[1.0, 2.0, 1.0], draw)
+            );
+        }
+        // A zero draw still chooses the first positive weight even when
+        // the ratio of the smallest to the largest rounds to zero.
+        assert_eq!(choose(&[f64::from_bits(1), f64::MAX, f64::MAX], Draw(0)), 0);
     }
 
     #[test]
