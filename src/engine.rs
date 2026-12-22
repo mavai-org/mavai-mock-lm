@@ -7,9 +7,8 @@
 //!
 //! One lock guards the counters and the request record. A call's number,
 //! its occurrence and its record entry are settled under it, so the record
-//! is in the order the calls were counted. What a call is answered with
-//! depends on its content and on how often that content has been seen, not
-//! on its position among other requests.
+//! is in the order the calls were counted. Numbered faults use that order.
+//! Seeded choices count each content key and temperature separately.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
@@ -41,8 +40,8 @@ struct State {
 struct Counters {
     /// The calls the model has received.
     calls: u64,
-    /// For each content key, the calls that carried it.
-    occurrences: HashMap<String, u64>,
+    /// Calls by content key and numeric temperature, or None when unstated.
+    occurrences: HashMap<(String, Option<u64>), u64>,
 }
 
 /// One entry of the request record.
@@ -260,6 +259,15 @@ impl Request {
         }
     }
 
+    // Temperature selects the counter, but never enters the draw. Use the
+    // same numeric value as rule matching, with one representation of zero.
+    fn occurrence_key(&self) -> (String, Option<u64>) {
+        let temperature = self
+            .temperature
+            .map(|t| if t == 0.0 { 0 } else { t.to_bits() });
+        (self.content_key.clone(), temperature)
+    }
+
     fn system_text(&self) -> Option<&str> {
         self.system.map(|index| self.texts[index].as_str())
     }
@@ -335,7 +343,7 @@ struct Call<'a> {
     request: &'a Request,
     /// The call's number for its model, from 1.
     number: u64,
-    /// The earlier calls to this model with the same content key.
+    /// Earlier calls to this model with the same content key and temperature.
     occurrence: u64,
 }
 
@@ -513,7 +521,7 @@ impl Engine {
         let number = counters.calls;
         let seen = counters
             .occurrences
-            .entry(request.content_key.clone())
+            .entry(request.occurrence_key())
             .or_default();
         let occurrence = *seen;
         *seen += 1;

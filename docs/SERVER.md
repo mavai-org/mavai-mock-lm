@@ -38,7 +38,7 @@ Status 200 and a body in the chat-completion shape:
 - `content` is the configured answer: the `text` as written, or the compact JSON text of the `json` value.
 - `usage` is the answer's stated counts, or a count of words ([CONFIGURATION.md](CONFIGURATION.md#token-usage)).
 - There is always one choice, and `finish_reason` is always `stop`.
-- `id` is always `mock` and `created` is always `0`. Neither carries information, and both are fixed so that an answer is the same on every run, however parallel requests interleave.
+- `id` is always `mock` and `created` is always `0`. Neither introduces run-specific variation. See [Seeded choices](CONFIGURATION.md#seeded-choices) for the ordering of concurrent requests.
 
 ### Refusals and errors
 

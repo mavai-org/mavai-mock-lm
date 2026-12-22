@@ -1,10 +1,10 @@
-//! Criterion 4. The same file, seed and requests give the same answer
-//! bodies, byte for byte, on every run and under any interleaving of
-//! parallel requests.
+//! Criterion 4. Each model, content key and temperature has its own
+//! reproducible sequence. Arrival order assigns calls within a sequence.
 
 mod common;
 
-use common::{Running, chat, file_with_model};
+use common::{Running, chat, complete, file_with_model, says};
+use serde_json::json;
 
 /// A model whose every answer is a seeded choice, and which now and then
 /// answers with a seeded fault.
@@ -161,4 +161,73 @@ fn a_reset_starts_the_same_sequence_again() {
     let first = run();
     assert_eq!(common::send(port, "POST", "/__mock/reset", "").status, 204);
     assert_eq!(run(), first);
+}
+
+#[test]
+fn each_temperature_gets_the_same_answer_in_either_arrival_order() {
+    let (_server, port) = Running::serving(include_str!("../docs/examples/temperature.yaml"));
+    let answer = |temperature| {
+        let mut body = says("mock/temperature-sensitive", "Hi");
+        body["temperature"] = json!(temperature);
+        complete(port, &body).content()
+    };
+
+    let cold = answer(0);
+    let hot = answer(1);
+    assert_eq!(cold, r#"{"items": []}"#);
+    assert_eq!(hot, "Sorry, I cannot do that.");
+    assert_eq!(common::send(port, "POST", "/__mock/reset", "").status, 204);
+    assert_eq!(answer(1), hot);
+    assert_eq!(answer(0), cold);
+}
+
+#[test]
+fn parallel_temperatures_share_draws_but_count_occurrences_separately() {
+    let (_server, port) = Running::serving(&file_with_model(42, NOISY));
+    let expected: Vec<Reply> = (0..TURNS).map(|_| ask(port, "Hi")).collect();
+    assert!(expected.iter().any(|(status, _)| *status == 503));
+    assert!(expected.iter().any(|(status, _)| *status == 200));
+
+    for _run in 0..2 {
+        assert_eq!(common::send(port, "POST", "/__mock/reset", "").status, 204);
+        std::thread::scope(|scope| {
+            for client in 0..CLIENTS {
+                let expected = &expected;
+                scope.spawn(move || {
+                    for (turn, reply) in expected.iter().enumerate() {
+                        let mut body = says("mock/m", "Hi");
+                        // Each client owns one counter, including the unstated one.
+                        match (client, turn % 2) {
+                            (0, 0) => {}
+                            (0, _) => body["temperature"] = json!(null),
+                            (1, 0) => body["temperature"] = json!(-0.0),
+                            (1, _) => body["temperature"] = json!(0),
+                            (2, 0) => body["temperature"] = json!(1.0),
+                            (2, _) => body["temperature"] = json!(1),
+                            _ => body["temperature"] = json!(client),
+                        }
+                        body["user"] = json!(turn);
+                        let actual = complete(port, &body);
+                        assert_eq!(
+                            &(actual.status, actual.body),
+                            reply,
+                            "client {client}, turn {turn}"
+                        );
+                    }
+                });
+            }
+        });
+    }
+}
+
+#[test]
+fn numbered_faults_still_count_all_temperatures_together() {
+    let model = "faults: [{ calls: [2], status: 429 }]\nrules: [{ answer: { text: ok } }]";
+    let (_server, port) = Running::serving(&file_with_model(42, model));
+    let statuses = [0, 1, 0].map(|temperature| {
+        let mut body = says("mock/m", "Hi");
+        body["temperature"] = json!(temperature);
+        complete(port, &body).status
+    });
+    assert_eq!(statuses, [200, 429, 200]);
 }

@@ -1,6 +1,6 @@
 # mavai-mock-lm
 
-A mock language-model server: one small binary, configured by one YAML file, that stands in for a language model in tests and dry runs. It speaks OpenAI-compatible chat completions, costs nothing, needs no credentials, and gives the same answers on every run.
+A mock language-model server: one small binary, configured by one YAML file, that stands in for a language model in tests and dry runs. It speaks OpenAI-compatible chat completions, costs nothing, needs no credentials, and makes reproducible seeded choices.
 
 Point a service, or a judge, at it in place of a real provider. The file says what each model answers, and which calls fail and how; there is no code and there are no templates.
 
@@ -54,7 +54,7 @@ The server stops on a termination signal, and when its standard input closes, so
 ## What a file can say
 
 - **Answers that depend on the request.** A rule has a condition on the system message, the last user message, any message, or the request's temperature. The first rule whose condition holds answers.
-- **Weighted answers.** A rule may hold several answers with weights: a judge that is wrong 4 times in 100, a model whose reliability falls as the temperature rises. The choice is seeded, so the same file, seed and requests give the same answers on every run, however parallel requests interleave.
+- **Weighted answers.** A rule may hold several answers with weights: a judge that is wrong 4 times in 100, a model whose reliability falls as the temperature rises. For the same messages, each temperature advances independently through the same [sequence of draws](docs/CONFIGURATION.md#seeded-choices).
 - **Faults.** Chosen calls, by number or by probability, answer with an error status and a `Retry-After`, arrive late, are never answered, carry a body that is not JSON, or have their connection closed.
 - **Token counts.** An answer states the usage it reports, or the server counts words.
 

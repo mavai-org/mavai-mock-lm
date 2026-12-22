@@ -2,9 +2,8 @@
 //!
 //! Every random choice the server makes is one number `u` in [0, 1),
 //! computed from the seed, the model name, what the choice is for, the
-//! request's content key and how often that content has been seen. It
-//! depends on nothing else, so it does not depend on how requests from
-//! parallel tests interleave.
+//! request's content key and the occurrence at its temperature. The
+//! same occurrence at another temperature has the same draw.
 //!
 //! This computation is part of the format `mavai-mock-lm/1`. Changing it
 //! changes every seeded result, so it changes only with a new format

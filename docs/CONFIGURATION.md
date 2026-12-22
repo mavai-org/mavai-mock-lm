@@ -117,7 +117,7 @@ models:
 
 ## Seeded choices
 
-The server makes two kinds of random choice: which answer of an `answers:` list to give, and whether a fault by `probability` applies. Both are computed, not drawn from a generator that remembers earlier calls. The same file, seed and requests therefore give the same answers on every run, and a choice does not depend on how requests from parallel tests interleave.
+The server uses seeded draws to choose a weighted answer and to decide whether a fault by `probability` applies.
 
 Every choice is a number `u`, at least 0 and less than 1, computed from five things and nothing else:
 
@@ -125,14 +125,18 @@ Every choice is a number `u`, at least 0 and less than 1, computed from five thi
 - the model name;
 - what the choice is for: `answer`, or `fault:<i>` for the fault at zero-based index `i`;
 - the request's **content key**: the SHA-256 digest, in lower-case hexadecimal, of the request body's `messages` value in the canonical form of [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785);
-- the **occurrence**: how many earlier calls to this model, since start or reset, carried the same content key.
+- the **occurrence**, the number of earlier calls to this model since start or reset with the same content key and temperature.
 
 `u` is the first eight bytes of the SHA-256 digest of the UTF-8 text `<seed>\n<model>\n<purpose>\n<occurrence>\n<content key>`, read as an unsigned big-endian integer and divided by 2^64.
 
 - **An answer from an `answers:` list:** the weights are summed in the order written, and the answer chosen is the first whose running sum, divided by the total, exceeds `u`.
 - **A fault by probability** applies when `u` is less than `p`.
 
-Two things follow. The same request repeated draws afresh each time, because its occurrence rises, and does so reproducibly. And only the `messages` of a request enter the choice: two requests that differ in `temperature` alone, sent to the same rule, are the same request to it.
+Each temperature has a separate counter. Equal numbers such as `1` and `1.0` share one, as do `0` and `-0.0`. A missing or non-numeric temperature has its own counter, separate from zero. Other request fields do not affect the count.
+
+For example, send the same messages twice at temperature 0 and twice at temperature 1. Both temperatures use the same first draw and the same second draw for each purpose, in either order. The rules can give different answers from those draws.
+
+Concurrent requests sharing a counter receive successive draws in arrival order. Which caller receives which draw can vary. Faults selected by `calls` always use the model's overall call number, across all temperatures.
 
 This computation is part of the format version. A release of the server never changes what a `mavai-mock-lm/1` file means.
 
