@@ -1,0 +1,6 @@
+# The simplest useful file: one model that always gives one answer.
+format: mavai-mock-lm/1
+models:
+  mock/echo:
+    rules:
+      - answer: { text: "Hello." }

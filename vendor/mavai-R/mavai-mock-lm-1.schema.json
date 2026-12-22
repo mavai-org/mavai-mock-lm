@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mavai.org/schema/mavai-mock-lm-1.schema.json",
+  "title": "mavai-mock-lm/1",
+  "description": "The configuration file of the family's mock language-model server, mavai-mock-lm: models, each with rules that choose an answer and optional faults. The structural projection of the prose specification in the family's requirements catalog; a rule here without prose backing is a defect in this schema. Whether a regular expression compiles is the server's check, not this schema's. Hosted in this repository as the family's channel for versioned format artefacts; the server vendors it.",
+  "type": "object",
+  "required": ["format", "models"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "mavai-mock-lm/1" },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Default 0. The same file, seed and requests give the same answers."
+    },
+    "models": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^mock/.+$",
+        "$comment": "Every declared model's name begins mock/, so a baseline made against the server always shows that it was a mock."
+      },
+      "additionalProperties": { "$ref": "#/$defs/model" }
+    }
+  },
+  "$defs": {
+    "model": {
+      "type": "object",
+      "required": ["rules"],
+      "additionalProperties": false,
+      "properties": {
+        "rules": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/rule" } },
+        "faults": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/fault" } }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "when": { "$ref": "#/$defs/condition" },
+        "answer": { "$ref": "#/$defs/answer" },
+        "answers": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/weightedAnswer" } }
+      },
+      "oneOf": [{ "required": ["answer"] }, { "required": ["answers"] }]
+    },
+    "condition": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "system-matches": { "type": "string", "minLength": 1 },
+        "user-matches": { "type": "string", "minLength": 1 },
+        "any-matches": { "type": "string", "minLength": 1 },
+        "temperature": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "lt": { "type": "number" },
+            "le": { "type": "number" },
+            "gt": { "type": "number" },
+            "ge": { "type": "number" },
+            "eq": { "type": "number" }
+          }
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "required": ["prompt", "completion"],
+      "additionalProperties": false,
+      "properties": {
+        "prompt": { "type": "integer", "minimum": 0 },
+        "completion": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": { "type": "string" },
+        "json": {},
+        "usage": { "$ref": "#/$defs/usage" }
+      },
+      "oneOf": [{ "required": ["text"] }, { "required": ["json"] }]
+    },
+    "weightedAnswer": {
+      "type": "object",
+      "required": ["weight"],
+      "additionalProperties": false,
+      "properties": {
+        "weight": { "type": "number", "exclusiveMinimum": 0 },
+        "text": { "type": "string" },
+        "json": {},
+        "usage": { "$ref": "#/$defs/usage" }
+      },
+      "oneOf": [{ "required": ["text"] }, { "required": ["json"] }]
+    },
+    "fault": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "calls": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 1 } },
+        "probability": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "status": { "type": "integer", "minimum": 400, "maximum": 599 },
+        "retry-after": { "type": "integer", "minimum": 0 },
+        "message": { "type": "string", "minLength": 1 },
+        "delay-ms": { "type": "integer", "minimum": 1 },
+        "hang": { "const": true },
+        "malformed-body": { "const": true },
+        "close-connection": { "const": true }
+      },
+      "allOf": [
+        { "oneOf": [{ "required": ["calls"] }, { "required": ["probability"] }] },
+        {
+          "oneOf": [
+            { "required": ["status"] },
+            { "required": ["delay-ms"] },
+            { "required": ["hang"] },
+            { "required": ["malformed-body"] },
+            { "required": ["close-connection"] }
+          ]
+        }
+      ],
+      "dependentSchemas": {
+        "retry-after": { "required": ["status"] },
+        "message": { "required": ["status"] }
+      }
+    }
+  }
+}

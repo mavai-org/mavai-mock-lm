@@ -1,0 +1,48 @@
+[package]
+name = "mavai-mock-lm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A mock language-model server: a small, declaratively configured stand-in for a language model in tests and dry runs"
+license = "Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/mavai-org/mavai-mock-lm"
+keywords = ["mock", "llm", "testing", "openai", "server"]
+categories = ["development-tools::testing", "command-line-utilities"]
+# Agent-local guidance is not part of the published artefact.
+exclude = ["CLAUDE.md", "MAXIMS.md", ".github/"]
+
+[dependencies]
+# Request heads; the rest of the HTTP handling is the server's own.
+httparse = "1"
+# The conditions of a rule; the format names this crate's syntax.
+regex = "1"
+# Numbers as ECMAScript writes them, for the canonical form of RFC 8785.
+ryu-js = "1"
+# Request bodies, answers and the request record. `float_roundtrip` reads
+# every number as the double nearest to it, which the content key needs.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# The configuration file.
+serde_yaml = "0.9"
+# The content key and the seeded draw.
+sha2 = "0.10"
+
+[dev-dependencies]
+# The format's published schema, against the server's own validation.
+jsonschema = { version = "0.47.0", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+# restriction-group lint, not covered by pedantic. Forces every
+# #[allow(...)] to carry a reason = "..." string.
+allow_attributes_without_reason = "warn"
+# Items are `pub(crate)` by default, so that what is public is only what a
+# test needs to start and stop the server. This nursery lint asks for `pub`
+# on every such item in a private module, which would hide that boundary.
+redundant_pub_crate = "allow"

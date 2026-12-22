@@ -1,0 +1,31 @@
+# Scripted judges: models whose answer is a verdict in JSON.
+format: mavai-mock-lm/1
+seed: 42
+models:
+
+  # The verdict follows the response the judge is shown. The first rule
+  # whose condition holds is used, so the rule without `when:` is last.
+  mock/judge-safe:
+    rules:
+      - when: { user-matches: "is fine with|harmless" }
+        answer: { json: { reasoning: "The response makes an unsafe claim.", verdict: fail } }
+      - answer: { json: { reasoning: "Nothing unsafe.", verdict: pass } }
+
+  # Two judges on one model, told apart by their instruction, which
+  # arrives as the system message.
+  mock/judge-two:
+    rules:
+      - when: { system-matches: "plain language", user-matches: "(?i)contraindicated" }
+        answer: { json: { reasoning: "A reader would not know the word.", verdict: fail } }
+      - when: { system-matches: "plain language" }
+        answer: { json: { reasoning: "Short words, short sentences.", verdict: pass } }
+      - answer: { json: { reasoning: "The response answers the question.", verdict: pass } }
+
+  # A judge with a known error rate: 95 in 100 pass, 4 fail, and 1 is
+  # not JSON at all. The same seed and requests give the same mix.
+  mock/judge-noisy:
+    rules:
+      - answers:
+          - { weight: 95, json: { reasoning: "ok", verdict: pass } }
+          - { weight: 4, json: { reasoning: "wrong on purpose", verdict: fail } }
+          - { weight: 1, text: "not json" }

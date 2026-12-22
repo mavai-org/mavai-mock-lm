@@ -1,0 +1,14 @@
+# A model whose reliability falls as the request's temperature rises.
+format: mavai-mock-lm/1
+seed: 42
+models:
+  mock/temperature-sensitive:
+    rules:
+      - when: { temperature: { lt: 0.3 } }
+        answers:
+          - { weight: 99, text: '{"items": []}' }
+          - { weight: 1, text: "Sorry, I cannot do that." }
+      # Used at 0.3 and above, and when the request states no temperature.
+      - answers:
+          - { weight: 70, text: '{"items": []}' }
+          - { weight: 30, text: "Sorry, I cannot do that." }
