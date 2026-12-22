@@ -123,9 +123,11 @@ fn no_document_shows_a_fragment_that_escapes_the_check() {
 fn the_readme_shows_the_first_example_and_the_answer_it_gets() {
     let readme = read("README.md");
     let shown = blocks(&readme, "yaml");
+    // blocks() joins lines with LF even when Git checks files out with CRLF.
+    let example = read("docs/examples/echo.yaml").replace("\r\n", "\n");
     assert_eq!(
         shown.first().map(String::as_str),
-        Some(read("docs/examples/echo.yaml").as_str()),
+        Some(example.as_str()),
         "the README's first file is docs/examples/echo.yaml"
     );
 
