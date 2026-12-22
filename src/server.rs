@@ -10,7 +10,7 @@
 //! closes them all, the hung ones included.
 
 use std::collections::HashMap;
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Read};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -25,6 +25,14 @@ use crate::http::{self, ReadError, Request, Response};
 /// How long stopping waits for the accepting thread to notice, and then
 /// for the open connections to end.
 const STOP_PATIENCE: Duration = Duration::from_secs(5);
+
+/// How long a connection's thread waits for bytes before it looks whether
+/// the server is stopping.
+///
+/// Shutting a connection down from another thread ends a read that is
+/// waiting on it on some systems and not on others (not on Windows), so
+/// no read waits longer than this without looking.
+const READ_PATIENCE: Duration = Duration::from_millis(50);
 
 /// The body a `malformed-body` fault sends: the start of a chat
 /// completion, cut off, so that it is not JSON.
@@ -174,6 +182,34 @@ impl Shared {
     }
 }
 
+/// A connection read in short waits, so that a read with nothing to
+/// read ends soon after the server is told to stop.
+struct Interruptible<'a> {
+    stream: &'a TcpStream,
+    shared: &'a Shared,
+}
+
+impl Read for Interruptible<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.stream.read(buffer) {
+                // What a read that timed out is called differs by system.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    if self.shared.life().stopping {
+                        return Err(io::ErrorKind::ConnectionAborted.into());
+                    }
+                }
+                read => return read,
+            }
+        }
+    }
+}
+
 /// Removes a connection from the server's list when its thread ends,
 /// however it ends.
 struct Registered {
@@ -252,7 +288,11 @@ impl Step {
 fn serve(shared: &Shared, stream: &TcpStream) {
     // An answer is one small write; do not hold it back for more.
     let _ = stream.set_nodelay(true);
-    let mut reader = BufReader::new(stream);
+    if stream.set_read_timeout(Some(READ_PATIENCE)).is_err() {
+        // Without it a read could outlast the server.
+        return;
+    }
+    let mut reader = BufReader::new(Interruptible { stream, shared });
     let mut writer = stream;
     loop {
         let request = match http::read_request(&mut reader, &mut writer) {
@@ -875,6 +915,35 @@ models:
             .map(|response| &response[..3])
             .collect();
         assert_eq!(statuses, ["200", "204", "200"]);
+        assert!(received.ends_with(r#"{"status":"ok"}"#), "{received}");
+    }
+
+    #[test]
+    fn a_connection_left_idle_is_still_served_when_its_next_request_comes() {
+        let server = start();
+        let mut kept = connect(&server);
+        for _request in 0..3 {
+            // Longer than several of the server's waits for bytes.
+            thread::sleep(READ_PATIENCE * 5);
+            write_request(&mut kept, "POST", "/__mock/reset", "", false);
+            // A 204 has no body: the answer ends with its head.
+            let mut answer = Vec::new();
+            let mut byte = [0_u8; 1];
+            while !answer.ends_with(b"\r\n\r\n") {
+                kept.read_exact(&mut byte).expect("an answer");
+                answer.push(byte[0]);
+            }
+            assert!(answer.starts_with(b"HTTP/1.1 204"));
+        }
+        // A request that arrives in pieces, with waits between them.
+        let request = "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        for piece in request.as_bytes().chunks(9) {
+            kept.write_all(piece).expect("a piece is written");
+            thread::sleep(READ_PATIENCE * 2);
+        }
+        let mut received = String::new();
+        kept.read_to_string(&mut received).expect("the answer");
+        assert!(received.starts_with("HTTP/1.1 200"), "{received}");
         assert!(received.ends_with(r#"{"status":"ok"}"#), "{received}");
     }
 
