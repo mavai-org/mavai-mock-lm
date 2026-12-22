@@ -122,7 +122,9 @@ const SERVER_ERROR: &str = "server_error";
 
 impl TokenUsage {
     pub(crate) const fn total(self) -> u64 {
-        self.prompt.saturating_add(self.completion)
+        // Declared totals were checked at load time. Computed counts are
+        // bounded by the sizes of the request and answer in memory.
+        self.prompt + self.completion
     }
 }
 

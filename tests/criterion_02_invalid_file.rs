@@ -127,6 +127,22 @@ fn refusals() -> Vec<Refusal> {
             "missing required key `weight`",
         ),
         refusal(
+            "a token total one above the maximum",
+            in_model(
+                "rules:\n  - answer: { text: a, usage: { prompt: 18446744073709551615, completion: 1 } }",
+            ),
+            r#"models["mock/m"].rules[0].answer.usage"#,
+            "total",
+        ),
+        refusal(
+            "an overflowing total in a weighted answer",
+            in_model(
+                "rules:\n  - answers:\n      - { weight: 1, text: a }\n      - { weight: 1, text: b, usage: { prompt: 1, completion: 18446744073709551615 } }",
+            ),
+            r#"models["mock/m"].rules[0].answers[1].usage"#,
+            "total",
+        ),
+        refusal(
             "a usage with one count",
             in_model("rules:\n  - answer: { text: a, usage: { prompt: 1 } }"),
             r#"models["mock/m"].rules[0].answer.usage"#,

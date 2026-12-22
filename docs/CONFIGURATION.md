@@ -144,7 +144,7 @@ This computation is part of the format version. A release of the server never ch
 
 Every answered call reports `usage`.
 
-- **Where the answer states `usage`,** those counts are reported, and `total_tokens` is their sum.
+- **Where the answer states `usage`,** those counts are reported, and `total_tokens` is their sum. Both counts and their sum must fit in an unsigned 64-bit integer (maximum 18446744073709551615).
 - **Otherwise the counts are computed.** `prompt_tokens` is the number of whitespace-separated words in the text of all the request's messages, `completion_tokens` the number in the message content the server sends, and `total_tokens` their sum.
 
 ```yaml
@@ -164,11 +164,12 @@ The file is validated when the server starts, and by `mavai-mock-lm --check <fil
 - a rule with neither or both of `answer:` and `answers:`;
 - an answer with neither or both of `text` and `json`;
 - a fault with no selector, two selectors, no action or two actions;
-- a regular expression that does not compile.
+- a regular expression that does not compile,
+- a token total above the maximum, reported at the answer’s `usage` mapping.
 
 ```console
 $ mavai-mock-lm --check mock.yaml
 mavai-mock-lm: mock.yaml: models["echo"]: a model name must begin `mock/`
 ```
 
-The format has a published JSON Schema, `mavai-mock-lm-1.schema.json`, for editors and other tools. This repository keeps a copy under [vendor/mavai-R/](../vendor/mavai-R/). The schema covers the file's structure; whether a regular expression compiles is the server's own check.
+The format has a published JSON Schema, `mavai-mock-lm-1.schema.json`, for editors and other tools. This repository keeps a copy under [vendor/mavai-R/](../vendor/mavai-R/). The schema covers the file's structure; the server also checks regular expressions and token totals.

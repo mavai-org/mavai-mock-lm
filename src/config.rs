@@ -455,13 +455,21 @@ fn parse_answer(value: &Value, place: &str, keys: &[&str]) -> Parsed<Answer> {
 
 fn parse_usage(value: &Value, place: &str) -> Parsed<Usage> {
     let usage = mapping_of(value, place, &["prompt", "completion"])?;
-    Ok(Usage {
-        prompt: integer(required(usage, "prompt", place)?, &child(place, "prompt"))?,
-        completion: integer(
-            required(usage, "completion", place)?,
-            &child(place, "completion"),
-        )?,
-    })
+    let prompt = integer(required(usage, "prompt", place)?, &child(place, "prompt"))?;
+    let completion = integer(
+        required(usage, "completion", place)?,
+        &child(place, "completion"),
+    )?;
+    if prompt.checked_add(completion).is_none() {
+        return fault(
+            place,
+            format!(
+                "the total of prompt and completion tokens exceeds {}",
+                u64::MAX
+            ),
+        );
+    }
+    Ok(Usage { prompt, completion })
 }
 
 fn parse_condition(value: &Value, place: &str) -> Parsed<Condition> {

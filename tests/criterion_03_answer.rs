@@ -144,6 +144,18 @@ fn a_json_answer_is_sent_as_its_compact_text() {
 }
 
 #[test]
+fn the_largest_token_total_is_reported_exactly() {
+    let (_server, port) = Running::serving(&file_with_model(
+        0,
+        "rules:\n  - answer: { text: ok, usage: { prompt: 18446744073709551614, completion: 1 } }",
+    ));
+    assert_eq!(
+        chat(port, "mock/m", "Hi").json()["usage"]["total_tokens"],
+        u64::MAX
+    );
+}
+
+#[test]
 fn a_stated_usage_is_reported_with_its_sum() {
     let (_server, port) = Running::serving(&file_with_model(
         0,
