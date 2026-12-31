@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/). The configuration format has a version of its own, `mavai-mock-lm/1`: a release of the server never changes what a file of that format means.
 
+## [0.2.0] - 2026-12-31
+
+Serve pinned decision models on the loopback System One endpoint and rehearse shopping intent classification with the bundled scenario.
+
 ## [0.1.0]
 
 The first release.
