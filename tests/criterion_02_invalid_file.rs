@@ -18,7 +18,12 @@ struct Refusal {
     reason: &'static str,
 }
 
-fn refusal(name: &'static str, file: String, place: &'static str, reason: &'static str) -> Refusal {
+const fn refusal(
+    name: &'static str,
+    file: String,
+    place: &'static str,
+    reason: &'static str,
+) -> Refusal {
     Refusal {
         name,
         file,
