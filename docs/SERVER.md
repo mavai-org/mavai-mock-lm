@@ -171,3 +171,7 @@ A build that downloads a binary pins the version and verifies the checksum. **Th
 ## Scope
 
 The server does what this document and [CONFIGURATION.md](CONFIGURATION.md) list, and nothing else. Out of scope: streaming, tool calling, embeddings, images, audio, proxying or recording a real provider, metrics, a user interface, a native Anthropic or Ollama endpoint, configuration changed while running, and request headers in the record.
+
+### System One choice
+
+POST a JSON object containing a model, a text state and one named choice question to `/v1/systemone`. Each question supplies instructions and a criteria map. In the [shopping scenario](examples/shopping-system-one-v1.yaml), `user-matches` reads the state, and `system-matches` reads the instructions. A rule's JSON answer supplies the named answers map. The server adds the serving model and input/output token counts. Both endpoints share fault schedules, counters, reset and the request record. A refused HTTP request remains observable as a provider rejection.

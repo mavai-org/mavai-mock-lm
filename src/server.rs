@@ -333,7 +333,8 @@ fn serve(shared: &Shared, stream: &TcpStream) {
 
 fn route(engine: &Engine, request: &Request) -> Step {
     match (request.method.as_str(), request.path.as_str()) {
-        ("POST", "/v1/chat/completions") => carry_out(engine.complete(&request.body)),
+        ("POST", "/v1/chat/completions") => carry_out(engine.complete(&request.body), false),
+        ("POST", "/v1/systemone") => carry_out(engine.system_one(&request.body), true),
         ("GET", "/__mock/requests") => {
             let model = request.query.as_deref().and_then(model_parameter);
             let record = engine.requests(model.as_deref());
@@ -353,8 +354,19 @@ fn route(engine: &Engine, request: &Request) -> Step {
     }
 }
 
-fn carry_out(decision: Decision) -> Step {
+fn carry_out(decision: Decision, system_one: bool) -> Step {
     let response = match decision.reply {
+        Reply::Answer(completion) if system_one => {
+            let answers = serde_json::from_str::<serde_json::Value>(&completion.content)
+                .unwrap_or(serde_json::Value::Null);
+            Response::json(
+                200,
+                json!({"model": completion.model, "answers": answers,
+                "usage": {"input_tokens": completion.usage.prompt,
+                          "output_tokens": completion.usage.completion}})
+                .to_string(),
+            )
+        }
         Reply::Answer(completion) => Response::json(200, completion.body().to_string()),
         Reply::Refusal(refusal) => refused(&refusal),
         Reply::MalformedBody => Response::json(200, MALFORMED_BODY),

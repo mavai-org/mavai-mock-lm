@@ -511,12 +511,48 @@ impl Engine {
                 "Streaming is not supported: the mock server answers only requests without `\"stream\": true`",
             ));
         }
-        let Some(model) = self.config.models.get(name) else {
-            return Decision::refuse(Refusal::model_not_found(name));
-        };
         let request = Request::read(&body, messages);
-        let name = name.to_owned();
+        self.dispatch(name.to_owned(), body, &request)
+    }
 
+    pub(crate) fn system_one(&self, wire: &[u8]) -> Decision {
+        let Ok(body) = serde_json::from_slice::<Value>(wire) else {
+            return Decision::refuse(Refusal::bad_request("Expected a JSON request"));
+        };
+        let (Some(name), Some(state), Some(questions)) = (
+            body["model"].as_str(),
+            body["state"].as_str(),
+            body["questions"].as_object(),
+        ) else {
+            return Decision::refuse(Refusal::bad_request("Expected model, state and questions"));
+        };
+        let Some(question) = questions.values().next().filter(|_| questions.len() == 1) else {
+            return Decision::refuse(Refusal::bad_request("Expected one named choice question"));
+        };
+        let Some(instructions) = question["instructions"].as_str().filter(|_| {
+            question["type"] == "choice"
+                && question["criteria"]
+                    .as_object()
+                    .is_some_and(|c| !c.is_empty())
+        }) else {
+            return Decision::refuse(Refusal::bad_request(
+                "Expected choice instructions and criteria",
+            ));
+        };
+        let request = Request {
+            texts: vec![instructions.to_owned(), state.to_owned()],
+            system: Some(0),
+            last_user: Some(1),
+            temperature: None,
+            content_key: choice::content_key(&json!([state, questions])),
+        };
+        self.dispatch(name.to_owned(), body, &request)
+    }
+
+    fn dispatch(&self, name: String, body: Value, request: &Request) -> Decision {
+        let Some(model) = self.config.models.get(&name) else {
+            return Decision::refuse(Refusal::model_not_found(&name));
+        };
         let mut state = self.state();
         let counters = state.counters.entry(name.clone()).or_default();
         counters.calls += 1;
@@ -531,7 +567,7 @@ impl Engine {
             seed: self.config.seed,
             name: &name,
             model,
-            request: &request,
+            request,
             number,
             occurrence,
         };
